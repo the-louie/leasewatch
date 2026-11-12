@@ -1,5 +1,5 @@
 # leasewatch -- who is on the network (DHCP leases + ARP from an OPNsense firewall).
-# Secrets live in .env (LW_CONNECTOR__FW1__KEY/__SECRET = a read-only OPNsense API user; MAILGUN_KEY and the switch/UniFi keys optional).
+# Secrets live in .env (LW_CONNECTOR__FW1__KEY/__SECRET = a read-only OPNsense API user; MAILGUN_KEY or the SMTP_* login for mail, and the switch/UniFi keys, optional).
 # Default: the port is published on the host (http://<host>:8080), no external network needed.
 services:
   leasewatch:
