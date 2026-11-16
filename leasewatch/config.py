@@ -321,6 +321,10 @@ class Config:
     mail_from_name: str = field(default_factory=lambda: _env("MAIL_FROM_NAME", "leasewatch"))
     # EU-region domains use https://api.eu.mailgun.net
     mailgun_api_base: str = field(default_factory=lambda: _env("MAILGUN_API_BASE", "https://api.mailgun.net").rstrip("/"))
+    # the Resend HTTP API (https://resend.com): on with RESEND_KEY, RESEND_FROM (a sender on a domain verified there) and MAIL_TO
+    resend_key: str = field(default_factory=lambda: _env("RESEND_KEY"), repr=False)
+    resend_from: str = field(default_factory=lambda: _env("RESEND_FROM"))
+    resend_api_base: str = field(default_factory=lambda: _env("RESEND_API_BASE", "https://api.resend.com").rstrip("/"))
     public_url: str = field(default_factory=lambda: _env("PUBLIC_URL", "").rstrip("/"))
     # Host header values that may use the API (DNS-rebinding guard). Default: the host of PUBLIC_URL. "*" = any.
     # IP literals and localhost are always accepted, because a rebinding attack has to use a name.
@@ -441,6 +445,8 @@ class Config:
         out = []
         if self.mailgun_key and self.mailgun_domain and self.mail_to:
             out.append("mailgun")
+        if self.resend_key and self.resend_from and self.mail_to:
+            out.append("resend")
         if self.smtp_host and self.smtp_from and self.mail_to:
             out.append("smtp")
         if self.webhook_url:
@@ -529,6 +535,13 @@ class Config:
                 problems.append("SMTP_PASSWORD needs SMTP_TLS=starttls or tls")
             if parse_bool(self.smtp_verify_tls) is None:
                 problems.append("SMTP_VERIFY_TLS must be 1 or 0")
+        if self.resend_key:
+            # ASCII as SMTP_FROM: formataddr() refuses anything else
+            if not _is_address(self.resend_from) or not self.resend_from.isascii():
+                problems.append("RESEND_FROM must be an e-mail address (required with RESEND_KEY)")
+            to = [a for a in self.mail_to.split(",") if a.strip()]
+            if not to or not all(_is_address(a) for a in to):
+                problems.append("MAIL_TO must be one or more e-mail addresses, comma separated (required with RESEND_KEY)")
         if self.webhook_url:
             problems += url_problems("WEBHOOK_URL", self.webhook_url, "https://<host>/<path>")
             # http.client sends the request line as ASCII (the host alone is IDNA-encoded)
@@ -677,7 +690,8 @@ class Config:
         if self.public_url and not _is_http(self.public_url):
             problems.append("PUBLIC_URL must be a URL (https://<host>)")
         # a URL without a host, with an unclosed "[" or a bad port passes the scheme check but fails on every request
-        for name, url in (("PUBLIC_URL", self.public_url), ("MAILGUN_API_BASE", self.mailgun_api_base)):
+        for name, url in (("PUBLIC_URL", self.public_url), ("MAILGUN_API_BASE", self.mailgun_api_base),
+                          ("RESEND_API_BASE", self.resend_api_base)):
             if not _is_http(url):
                 continue  # empty or reported above
             try:
@@ -690,8 +704,11 @@ class Config:
                 problems.append(f"{name} is not a valid URL")
         if not _is_http(self.mailgun_api_base):
             problems.append("MAILGUN_API_BASE must be a URL (https://api.mailgun.net or https://api.eu.mailgun.net)")
+        if not _is_http(self.resend_api_base):
+            problems.append("RESEND_API_BASE must be a URL (https://api.resend.com)")
         # user:pass@host would end up in logs and error messages; credentials have their own variables
-        for name, url in (("PUBLIC_URL", self.public_url), ("MAILGUN_API_BASE", self.mailgun_api_base)):
+        for name, url in (("PUBLIC_URL", self.public_url), ("MAILGUN_API_BASE", self.mailgun_api_base),
+                          ("RESEND_API_BASE", self.resend_api_base)):
             if url_has_credentials(url):
                 problems.append(f"{name} must not contain credentials")
         return problems

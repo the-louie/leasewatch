@@ -2,6 +2,14 @@
 
 All notable changes to leasewatch are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.8.0 (unreleased)
+
+### Added
+- **Resend as a mail channel:** `RESEND_KEY`, `RESEND_FROM` (a sender on a domain verified at Resend) and `MAIL_TO` send new devices, and the source and watch alerts when those are on, through Resend's HTTP API (`POST /emails`, the key as a bearer token). It sits next to Mailgun and SMTP: any number of channels can be on, each fails and retries on its own ("resend: HTTP 429" is Resend's rate limit), and `meta.notify.resend` in `/api/status` shows the last attempt. A redirect is not followed. `RESEND_API_BASE` (default `https://api.resend.com`) is for a proxy or a test double. Start check: `RESEND_FROM` and `MAIL_TO` must be addresses when the key is set.
+
+### Changed
+- README: the two mail transports (a cloud mail API or an SMTP server of your own) are named up front in Notifications, and the SMTP bullet shows a mail provider's submission port with Resend as the example.
+
 ## 1.7.1 (2026-11-10)
 
 ### Changed

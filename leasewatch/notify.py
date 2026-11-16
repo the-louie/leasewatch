@@ -1,4 +1,5 @@
-"""Notify on new devices (and, through send(), other alerts) through every configured channel: Mailgun HTTP API, SMTP, webhook."""
+"""Notify on new devices (and, through send(), other alerts) through every configured channel: Mailgun and Resend HTTP APIs,
+SMTP, webhook, MQTT."""
 from __future__ import annotations
 
 import base64
@@ -53,6 +54,10 @@ class NotifyDeferred(NotifyError):
 
 
 class MailgunError(NotifyError):
+    pass
+
+
+class ResendError(NotifyError):
     pass
 
 
@@ -172,6 +177,49 @@ def _tls_context(verify: bool) -> ssl.SSLContext:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
     return ctx
+
+
+class ResendChannel:
+    """One POST per message to the Resend HTTP API (`POST <RESEND_API_BASE>/emails`, JSON `from`, `to`, `subject`,
+    `text`; the API key as a bearer token). Errors name the channel and an HTTP status or a setting, never the key,
+    the addresses or the server's reply. A 429 (Resend's rate limit, 10 requests/s per team) fails like any other
+    status and is retried by the backoff."""
+    name = "resend"
+    timeout: float = 20  # seconds
+
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+
+    def send(self, msg: Message) -> None:
+        cfg = self.cfg
+        to = [a.strip() for a in cfg.mail_to.split(",") if a.strip()]
+        body = json.dumps({"from": formataddr((cfg.mail_from_name, cfg.resend_from)), "to": to,
+                           "subject": msg.subject, "text": msg.text}, ensure_ascii=False).encode("utf-8")
+        try:
+            # inside the try: a base without a scheme raises ValueError here, not in urlopen
+            req = urllib.request.Request(f"{cfg.resend_api_base}/emails", data=body, method="POST")
+            req.add_header("Authorization", f"Bearer {cfg.resend_key}")
+            req.add_header("Content-Type", "application/json")
+            req.add_header("User-Agent", f"leasewatch/{__version__}")  # Resend answers 403 to a request without one
+            # honours http(s)_proxy on purpose (Resend is on the internet); never follows a redirect: it would resend
+            # the Authorization header (the API key) elsewhere
+            with build_opener(verify_tls=True, use_env_proxy=True).open(req, timeout=self.timeout) as resp:
+                resp.read(MAX_RESPONSE)
+        except urllib.error.HTTPError as e:
+            e.close()
+            note = " (redirect not followed)" if 300 <= e.code < 400 else ""
+            raise ResendError(f"resend: HTTP {e.code}{note}") from e
+        except urllib.error.URLError as e:
+            raise ResendError(f"resend: {e.reason}") from e
+        except (TimeoutError, OSError) as e:
+            raise ResendError(f"resend: {e}") from e
+        except http.client.InvalidURL as e:  # an HTTPException, but a setting's fault
+            raise ResendError("resend: bad RESEND_API_BASE") from e
+        except http.client.HTTPException as e:  # e.g. a malformed status line
+            raise ResendError("resend: bad response") from e
+        except ValueError as e:
+            # no exception text: an InvalidURL/ValueError can echo the URL
+            raise ResendError("resend: bad RESEND_API_BASE") from e
 
 
 class SmtpChannel:
@@ -434,7 +482,8 @@ class MqttChannel:
             raise MqttChannelError(f"mqtt: {e.strerror or type(e).__name__}") from e
 
 
-_CHANNELS = {"mailgun": MailgunChannel, "smtp": SmtpChannel, "webhook": WebhookChannel, "mqtt": MqttChannel}
+_CHANNELS = {"mailgun": MailgunChannel, "resend": ResendChannel, "smtp": SmtpChannel, "webhook": WebhookChannel,
+             "mqtt": MqttChannel}
 
 
 def channels(cfg: Config) -> list[Channel]:
