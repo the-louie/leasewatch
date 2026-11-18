@@ -7,6 +7,8 @@ All notable changes to leasewatch are listed here. The format follows [Keep a Ch
 ### Added
 - **Resend as a mail channel:** `RESEND_KEY`, `RESEND_FROM` (a sender on a domain verified at Resend) and `MAIL_TO` send new devices, and the source and watch alerts when those are on, through Resend's HTTP API (`POST /emails`, the key as a bearer token). It sits next to Mailgun and SMTP: any number of channels can be on, each fails and retries on its own ("resend: HTTP 429" is Resend's rate limit), and `meta.notify.resend` in `/api/status` shows the last attempt. A redirect is not followed. `RESEND_API_BASE` (default `https://api.resend.com`) is for a proxy or a test double. Start check: `RESEND_FROM` and `MAIL_TO` must be addresses when the key is set.
 
+- **Mute tag:** a device tagged `mute` is left out of every notification on every channel (new-device mail, watch digests, the MQTT event channel) while it is still listed, marked new, its events written and its MQTT presence published; a queued new device that gets the tag leaves the mail queue silently; removing the tag sends only events written from then on. Source alerts are unaffected. **Upgrade note:** an install that already uses a tag named `mute` for something else gets this behaviour at the first start; rename that tag first (the Select bar removes and adds a tag in bulk).
+
 ### Changed
 - README: the two mail transports (a cloud mail API or an SMTP server of your own) are named up front in Notifications, and the SMTP bullet shows a mail provider's submission port with Resend as the example.
 

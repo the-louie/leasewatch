@@ -44,6 +44,11 @@ ALERT_KINDS = ("source_down", "source_up")  # the event kinds MAIL_ON_SOURCE sen
 WATCH_KINDS = ("offline", "online", "ip", "vlan", "port", "wifi")  # MAIL_ON_WATCH sends these of watched devices
 ALERT_BATCH = 50  # events per alert message; the rest go at the next poll
 ALERT_MARK = "notify.alert_event_id"  # meta: the events up to this id were considered (sent, or no alert then)
+# the tag that mutes a device: it is left out of every notification message (new-device mail, watch digests, the MQTT
+# event channel), while its events are still written, it is still listed and marked new, and its MQTT presence is
+# published. `tags` is the normalised comma list (db.normalize_tags), so the wrapped instr() match is exact
+MUTE_TAG = "mute"
+MUTED_SQL = f"instr(',' || tags || ',', ',{MUTE_TAG},') > 0"
 
 
 def _kind_text(lang: str, kind: str) -> str:
@@ -775,10 +780,10 @@ class Collector:
             return
         try:
             with self.db.tx() as c:
-                # acked or archived devices leave the queue. No age limit: mail_queued is wall
+                # acked, archived or muted (MUTE_TAG) devices leave the queue. No age limit: mail_queued is wall
                 # clock, so a clock step would drop devices that were never mailed
                 c.execute("UPDATE devices SET mail_queued=NULL WHERE mail_queued IS NOT NULL "
-                          "AND (acked=1 OR archived_ts IS NOT NULL)")
+                          f"AND (acked=1 OR archived_ts IS NOT NULL OR {MUTED_SQL})")
                 # current rows: a device that changed IP or hostname since it was queued is mailed as it is now
                 rows = [dict(r) for r in c.execute(
                     "SELECT mac, ip, hostname, vendor, vlan, lease_type FROM devices WHERE mail_queued IS NOT NULL "
@@ -818,8 +823,8 @@ class Collector:
         newest one sent when more are pending, else (and with none to send) to the newest event, so an event that was
         no alert when it was considered (a device watched later, a flag turned on later) is never sent as new. At the
         first pass of a process more than ALERT_BATCH pending are skipped with a WARNING (a stale mark). Alert events: the
-        ALERT_KINDS with MAIL_ON_SOURCE=1, and the WATCH_KINDS of devices with watch=1 with MAIL_ON_WATCH=1 (one mark
-        for both). Only with a channel. No mark yet (first start with alerts on): the mark is set to the newest event
+        ALERT_KINDS with MAIL_ON_SOURCE=1, and the WATCH_KINDS of devices with watch=1 and without the MUTE_TAG with
+        MAIL_ON_WATCH=1 (one mark for both). Only with a channel. No mark yet (first start with alerts on): the mark is set to the newest event
         and nothing is sent, so old events are not sent at an upgrade. While both are off the mark is removed (once
         per process), so turning them on later does not send the events of the time they were off.
         At-least-once: when no channel delivered (or the mark cannot be written) the same events go at the next poll.
@@ -870,9 +875,10 @@ class Collector:
         if source:
             where.append(f"kind IN ({','.join('?' * len(ALERT_KINDS))})")
             args += ALERT_KINDS
-        if watch:  # source events have mac '', which no device row has
+        if watch:  # source events have mac '', which no device row has. A muted device's events are no alert while
+            # the tag is on: the mark moves past them, so removing the tag sends only what is written after that
             where.append(f"(kind IN ({','.join('?' * len(WATCH_KINDS))}) "
-                         "AND mac IN (SELECT mac FROM devices WHERE watch=1))")
+                         f"AND mac IN (SELECT mac FROM devices WHERE watch=1 AND NOT ({MUTED_SQL})))")
             args += WATCH_KINDS
         with self.db.tx() as c:  # one read: no event written between the two lands behind a moved mark unseen
             rows = c.execute(f"SELECT id, ts, mac, kind, detail FROM events WHERE id > ? AND "

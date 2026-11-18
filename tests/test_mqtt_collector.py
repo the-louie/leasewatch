@@ -92,6 +92,16 @@ class PollTests(MqttCollectorCase):
         self.assertEqual(json.loads(sent[-1][1])["devices"], len(MACS))
         self.assertEqual(self.db.get_meta("notify.mqtt.ok"), "1")  # never failed: ok after the first publish
 
+    def test_muted_device_presence_is_still_published(self) -> None:
+        # the mute tag silences notifications only: the presence publisher knows nothing about it
+        now = int(time.time())
+        self.db.q("INSERT INTO devices(mac, first_seen, last_seen, tags) VALUES(?,?,?,?)", (MACS[0], now, now, "mute"))
+        res, sent = self.poll()
+        self.assertTrue(res["ok"])
+        states = [t for t, _ in sent if t.startswith("lw/device/") and t.endswith("/state")]
+        self.assertEqual(len(states), len(MACS))
+        self.assertEqual(self.db.q("SELECT tags FROM devices WHERE mac=?", (MACS[0],))[0]["tags"], "mute")
+
     def test_second_poll_sends_only_stats_without_reconnect(self) -> None:
         self.poll()
         res, sent = self.poll()

@@ -197,6 +197,30 @@ class WatchAlertTests(Base):
         self.poll(col)
         self.assertEqual(self.msgs, [])
 
+    def test_muted_watched_device_events_are_written_not_sent(self):
+        # the mute tag: the event is written and listed, no digest carries it, and the mark moves past it
+        col, db = self.start()
+        self.watch(db, MAC)
+        db.update_user_fields(MAC, None, None, None, tags="mute", actor="op")
+        self.client.rows = [arp(MAC, "10.0.0.6")]
+        self.poll(col, 2)
+        self.assertEqual([k for _, k in self.events(db, ("ip",))], ["ip"])
+        self.assertEqual(self.msgs, [])
+        self.assertEqual(db.get_meta("notify.alert_event_id"), str(db.q("SELECT MAX(id) FROM events")[0][0]))
+
+    def test_unmuted_device_sends_only_later_events(self):
+        col, db = self.start()
+        self.watch(db, MAC)
+        db.update_user_fields(MAC, None, None, None, tags="mute", actor="op")
+        self.client.rows = [arp(MAC, "10.0.0.6")]
+        self.poll(col)  # an ip event while muted
+        db.update_user_fields(MAC, None, None, None, tags="", actor="op")
+        self.poll(col, 2)
+        self.assertEqual(self.msgs, [])  # the muted-time event is not sent later
+        self.client.rows = [arp(MAC, "10.0.0.7")]
+        self.poll(col)
+        self.assertEqual([m.subject for m in self.msgs], [f"{MAC}: ip"])
+
     def test_acked_and_archived_still_sent(self):
         col, db = self.start()
         self.watch(db, MAC)

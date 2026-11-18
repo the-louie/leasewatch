@@ -102,6 +102,28 @@ class MailQueueTests(Base):
         self.assertEqual(self.sent, [])
         self.assertEqual((self.queued(db, UA1), self.queued(db, UA2)), (None, None))
 
+    def test_muted_devices_leave_the_queue_unmailed(self):
+        # a queued device tagged mute (collector.MUTE_TAG) gets no mail and is dropped from the queue; it stays unacked
+        col, db = self.baseline()
+        now = int(time.time())
+        for mac in (UA1, UA2):
+            db.q("INSERT INTO devices(mac,first_seen,last_seen,mail_queued) VALUES(?,?,?,?)", (mac, now, now, now))
+        db.update_user_fields(UA1, None, None, None, tags="iot, Mute")  # normalised to iot,mute
+        with mock.patch.object(notify, "new_devices", self.ok):
+            col._notify()
+        self.assertEqual(self.sent, [[UA2]])
+        self.assertEqual((self.queued(db, UA1), self.queued(db, UA2)), (None, None))
+        self.assertEqual(db.q("SELECT acked, tags FROM devices WHERE mac=?", (UA1,))[0][:], (0, "iot,mute"))
+
+    def test_a_tag_that_merely_contains_mute_does_not_mute(self):
+        col, db = self.baseline()
+        now = int(time.time())
+        db.q("INSERT INTO devices(mac,first_seen,last_seen,mail_queued) VALUES(?,?,?,?)", (UA1, now, now, now))
+        db.update_user_fields(UA1, None, None, None, tags="muted,unmute,mute.x")
+        with mock.patch.object(notify, "new_devices", self.ok):
+            col._notify()
+        self.assertEqual(self.sent, [[UA1]])
+
     def test_one_mail_holds_at_most_50(self):
         col, db = self.baseline()
         now = int(time.time())
