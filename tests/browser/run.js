@@ -122,6 +122,27 @@ const scenarios = {
   },
   // ?lang=sv: the static texts, the rows, the drawer, the event kinds and the tag headings come from the Swedish table;
   // the server's event detail stays English; the tables fit at 800, 1024 and 1280 px
+  // long names (B-125): the device column must not push the table past the page; names are cut with an ellipsis
+  // instead. Measured at the desktop widths the page has breakpoints for, on the Swedish page (the longer button).
+  async long_names(page, base) {
+    await page.goto(`${base}?lang=sv`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#rows tr .badge.new');
+    const res = {};
+    for (const width of [1280, 1366, 1400, 1600]) {
+      await page.setViewport({ width, height: 900 });
+      res[width] = await page.evaluate(() => {
+        const wrap = document.querySelector('.table-wrap'), de = document.documentElement;
+        const dev = document.querySelector('#rows td.c-dev');
+        return { page_scroll: de.scrollWidth - innerWidth, table_scroll: wrap.scrollWidth - wrap.clientWidth,
+          th_over: [...document.querySelectorAll('thead th')].filter(th => th.scrollWidth > th.clientWidth)
+            .map(th => `${th.className}: ${th.scrollWidth}>${th.clientWidth}`),
+          dev_width: dev ? dev.clientWidth : null,
+          slack: wrap.clientWidth - document.querySelector('#tbl').offsetWidth,  // room the table leaves on the right
+          names: [...document.querySelectorAll('#rows .dev-name .nm')].map(e => ({ len: e.textContent.length, cut: e.scrollWidth > e.clientWidth })) };
+      });
+    }
+    return res;
+  },
   async lang_sv(page, base) {
     const A = '02:00:00:00:70:01';
     await page.goto(`${base}?lang=sv`, { waitUntil: 'domcontentloaded' });

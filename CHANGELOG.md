@@ -10,6 +10,7 @@ All notable changes to leasewatch are listed here. The format follows [Keep a Ch
 - **Mute tag:** a device tagged `mute` is left out of every notification on every channel (new-device mail, watch digests, the MQTT event channel) while it is still listed, marked new, its events written and its MQTT presence published; a queued new device that gets the tag leaves the mail queue silently; removing the tag sends only events written from then on. Source alerts are unaffected. **Upgrade note:** an install that already uses a tag named `mute` for something else gets this behaviour at the first start; rename that tag first (the Select bar removes and adds a tag in bulk).
 
 ### Changed
+- The Device column's cap grows from 320 to 400 px from a 1400 px window, where the page is 100 px wider: names of up to about 27 characters show in full next to the NEW and watch badges; at 1280 px the 320 px cap holds and a long name is cut with an ellipsis, so a long hostname never scrolls the table sideways (measured with 21- to 27-character names and a 45-character vendor string, the lengths a home network really has).
 - README: the two mail transports (a cloud mail API or an SMTP server of your own) are named up front in Notifications, and the SMTP bullet shows a mail provider's submission port with Resend as the example.
 
 ## 1.7.1 (2026-11-10)

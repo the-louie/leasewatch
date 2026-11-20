@@ -947,6 +947,50 @@ class BrowserIp6Test(_BrowserCase):
                          {"copied": [self.V6], "open": False, "cls": True, "title": "Copied"}, r["meta_enter"])
 
 
+class BrowserLongNamesTest(_BrowserCase):
+    """B-125: names as long as a home network really has them (a 27-character hostname, a 46-character vendor string,
+    a set name of 27 characters, badges and tags on the same row) must not push the table past the page at any
+    desktop width; a name that does not fit is cut with an ellipsis instead. Swedish page: the longer row button."""
+    A, B, C, D, E, F = (f"02:00:00:00:80:0{i}" for i in range(1, 7))
+    VENDOR = "Example Digital Technology Company Limited AB"  # 45 characters, the length of a real OUI vendor string
+    LONG_HOST = "sensorplug-kitchen-window-1"  # 27 characters, like the longest real DHCP hostname seen
+    LONG_NAME = "Utility-company-laptop-long"  # 27 characters
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        logging.disable(logging.CRITICAL)
+        cls.addClassCleanup(logging.disable, logging.NOTSET)
+        def s(m: str, n: int, host: str, vendor: str) -> Sighting:
+            return Sighting(mac=m, ip=f"10.0.1.{n}", hostname=host, vendor=vendor, vlan="HomeNet", iface="lan",
+                            source="dhcp", lease_type="dynamic", online=True)
+        # D is there at the start; A, B and C come later: new, with the NEW badge
+        base, db = start(cls, [s(cls.D, 83, "printer", "Acme")],
+                         [s(cls.A, 80, cls.LONG_HOST, cls.VENDOR), s(cls.B, 81, "shelly-livingroom-window", cls.VENDOR), s(cls.C, 82, "pad", "Acme"),
+                          s(cls.E, 84, "meshtastic-repeater-1", cls.VENDOR), s(cls.F, 85, "cam-south-east-legacy", cls.VENDOR)])  # 21 characters: the S26 range
+        db.update_user_fields(cls.A, None, cls.LONG_NAME, None, watch=True, actor="op", tags="iot,owner:alexander")
+        db.update_user_fields(cls.B, None, None, None, watch=True, actor="op", tags="iot")
+        db.update_user_fields(cls.E, None, None, None, watch=True, actor="op")
+        cls.run_scenarios(base, ("long_names",))
+
+    def test_long_names_never_scroll_the_table(self) -> None:
+        for width, d in self.result("long_names").items():
+            with self.subTest(width=width):
+                self.assertLessEqual(d["page_scroll"], 0, d)
+                self.assertLessEqual(d["table_scroll"], 0, d)
+                self.assertEqual(d["th_over"], [], d)
+
+    def test_names_show_in_full_from_1400(self) -> None:
+        # the Device column's cap grows from 320 to 400 px with the wider page: every seeded name (up to 27 characters,
+        # with the NEW and watch badges beside it) fits; at 1280 px the 320 px cap holds and the long ones are cut
+        d = self.result("long_names")
+        for width in ("1400", "1600"):
+            with self.subTest(width=width):
+                self.assertEqual([n for n in d[width]["names"] if n["cut"]], [], d[width])
+                self.assertGreaterEqual(d[width]["dev_width"], 380, d[width])
+        self.assertEqual(d["1280"]["dev_width"], 320, d["1280"])
+        self.assertEqual([n["len"] for n in d["1280"]["names"] if not n["cut"] and n["len"] <= 7], [3, 7], d["1280"])
+
+
 class BrowserLangSvTest(_BrowserCase):
     """?lang=sv: the texts come from the Swedish table (read in the browser, so a new wording does not break the test),
     the server's event text stays English, and the table fits at 800, 1024 and 1280 px. A browser that prefers
